@@ -1,6 +1,7 @@
 """Livello di persistenza SQLite per utenti, credenziali WebAuthn e challenge."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+import json
 from pathlib import Path
 import secrets
 import sqlite3
@@ -11,6 +12,10 @@ from flask import Flask, current_app, g
 
 class DuplicateUsernameError(Exception):
     """Sollevata quando si tenta di registrare uno username già esistente."""
+
+
+class DuplicateCredentialError(Exception):
+    """Sollevata quando una credential_id è già presente nel database."""
 
 
 SCHEMA_SQL = """
@@ -55,9 +60,14 @@ CREATE INDEX IF NOT EXISTS idx_challenges_lookup ON challenges (challenge, purpo
 """
 
 
+def utc_now() -> datetime:
+    """Restituisce l'istante UTC corrente."""
+    return datetime.now(timezone.utc)
+
+
 def utc_now_iso() -> str:
     """Restituisce il timestamp UTC corrente in formato ISO-8601."""
-    return datetime.now(timezone.utc).isoformat()
+    return utc_now().isoformat()
 
 
 def _connect(db_path: str) -> sqlite3.Connection:
@@ -138,4 +148,162 @@ def get_user_by_username(username: str) -> Optional[sqlite3.Row]:
 def count_users() -> int:
     """Restituisce il numero totale di utenti registrati."""
     row = get_db().execute("SELECT COUNT(*) AS total FROM users").fetchone()
+    return int(row["total"]) if row else 0
+
+
+def store_challenge(
+    *,
+    challenge: bytes,
+    purpose: str,
+    session_nonce: str,
+    user_id: Optional[int] = None,
+    ttl_seconds: int = 300,
+) -> None:
+    """Salva una challenge monouso con scadenza legata alla sessione."""
+    now = utc_now()
+    expires_at = (now + timedelta(seconds=ttl_seconds)).isoformat()
+    db = get_db()
+    db.execute(
+        """
+        INSERT INTO challenges (challenge, purpose, user_id, session_nonce, expires_at, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        (challenge, purpose, user_id, session_nonce, expires_at, now.isoformat()),
+    )
+    db.commit()
+
+
+def consume_challenge(
+    *,
+    purpose: str,
+    session_nonce: str,
+    user_id: Optional[int] = None,
+) -> Optional[bytes]:
+    """Consuma atomicamente una challenge valida, non usata e non scaduta.
+
+    Restituisce i byte della challenge se la verifica di stato ha successo,
+    altrimenti None.
+    """
+    now_iso = utc_now_iso()
+    db = get_db()
+
+    if user_id is None:
+        row = db.execute(
+            """
+            SELECT id, challenge FROM challenges
+            WHERE purpose = ?
+              AND session_nonce = ?
+              AND user_id IS NULL
+              AND used_at IS NULL
+              AND expires_at > ?
+            """,
+            (purpose, session_nonce, now_iso),
+        ).fetchone()
+    else:
+        row = db.execute(
+            """
+            SELECT id, challenge FROM challenges
+            WHERE purpose = ?
+              AND session_nonce = ?
+              AND user_id = ?
+              AND used_at IS NULL
+              AND expires_at > ?
+            """,
+            (purpose, session_nonce, user_id, now_iso),
+        ).fetchone()
+
+    if row is None:
+        return None
+
+    cursor = db.execute(
+        """
+        UPDATE challenges
+        SET used_at = ?
+        WHERE id = ? AND used_at IS NULL AND expires_at > ?
+        """,
+        (now_iso, int(row["id"]), now_iso),
+    )
+    db.commit()
+
+    if cursor.rowcount != 1:
+        return None
+    return bytes(row["challenge"])
+
+
+def save_credential(
+    *,
+    user_id: int,
+    credential_id: bytes,
+    public_key: bytes,
+    sign_count: int,
+    transports: list[str],
+    label: str,
+    aaguid: str,
+    backup_eligible: bool,
+    backup_state: bool,
+) -> sqlite3.Row:
+    """Salva una credenziale WebAuthn verificata."""
+    clean_label = label.strip()[:64] or "Passkey"
+    created_at = utc_now_iso()
+    db = get_db()
+    try:
+        cursor = db.execute(
+            """
+            INSERT INTO credentials (
+                user_id, credential_id, public_key, sign_count,
+                transports, label, aaguid, backup_eligible, backup_state,
+                created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                user_id,
+                credential_id,
+                public_key,
+                sign_count,
+                json.dumps(transports) if transports else None,
+                clean_label,
+                aaguid or None,
+                1 if backup_eligible else 0,
+                1 if backup_state else 0,
+                created_at,
+            ),
+        )
+        db.commit()
+    except sqlite3.IntegrityError as exc:
+        raise DuplicateCredentialError("Questa passkey è già registrata.") from exc
+
+    row = db.execute(
+        "SELECT * FROM credentials WHERE id = ?",
+        (int(cursor.lastrowid),),
+    ).fetchone()
+    assert row is not None
+    return row
+
+
+def get_credentials_for_user(user_id: int) -> list[sqlite3.Row]:
+    """Restituisce tutte le passkey associate a un utente."""
+    return (
+        get_db()
+        .execute(
+            """
+            SELECT id, user_id, credential_id, transports, label, aaguid,
+                   sign_count, backup_eligible, backup_state, created_at, last_used_at
+            FROM credentials
+            WHERE user_id = ?
+            ORDER BY id ASC
+            """,
+            (user_id,),
+        )
+        .fetchall()
+    )
+
+
+def count_credentials_for_user(user_id: int) -> int:
+    """Restituisce il numero di passkey associate a un utente."""
+    row = (
+        get_db()
+        .execute("SELECT COUNT(*) AS total FROM credentials WHERE user_id = ?", (user_id,))
+        .fetchone()
+    )
     return int(row["total"]) if row else 0

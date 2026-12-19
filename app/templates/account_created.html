@@ -6,9 +6,8 @@
   <section class="card">
     <h1>Account creato</h1>
     <p>
-      L'account è stato salvato nel database SQLite locale. Questo passaggio non
-      crea ancora una sessione autenticata: in <strong>v3</strong> potrai
-      associare una o più passkey a questo account.
+      L'account è stato salvato nel database SQLite locale. Ora puoi associare
+      una o più passkey a questo account.
     </p>
 
     <dl class="meta">
@@ -21,8 +20,8 @@
     </dl>
 
     <div class="actions">
-      <a class="button" href="{{ url_for('main.index') }}">Torna alla home</a>
-      <a class="button secondary" href="{{ url_for('main.register_form') }}">Crea un altro account</a>
+      <a class="button" href="{{ url_for('main.enroll_page') }}">Registra una passkey</a>
+      <a class="button secondary" href="{{ url_for('main.index') }}">Torna alla home</a>
     </div>
   </section>
 {% endblock %}

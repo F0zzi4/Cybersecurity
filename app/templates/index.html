@@ -6,21 +6,26 @@
   <section class="card">
     <h1>{{ rp_name }}</h1>
     <p>
-      Ambiente locale attivo con persistenza SQLite. Crea un account tramite
-      username per prepararti alla registrazione delle passkey (v3) e al login
-      passwordless puro con discoverable credentials (v4).
+      Ambiente locale attivo con persistenza SQLite e registrazione passkey
+      WebAuthn. Il login passwordless puro con discoverable credentials verrà
+      aggiunto in <strong>v4</strong>.
     </p>
 
     {% if pending_user %}
       <div class="notice">
-        Account creato: <strong>{{ pending_user["username"] }}</strong>
-        ({{ pending_user["display_name"] }}). Non è ancora autenticato: la
-        registrazione della passkey verrà aggiunta in v3.
+        Account attivo per la registrazione passkey:
+        <strong>{{ pending_user["username"] }}</strong>
+        ({{ pending_passkey_count }} passkey registrate).
       </div>
     {% endif %}
 
     <div class="actions">
-      <a class="button" href="{{ url_for('main.register_form') }}">Crea un account</a>
+      {% if pending_user %}
+        <a class="button" href="{{ url_for('main.enroll_page') }}">Registra passkey</a>
+        <a class="button secondary" href="{{ url_for('main.register_form') }}">Crea un altro account</a>
+      {% else %}
+        <a class="button" href="{{ url_for('main.register_form') }}">Crea un account</a>
+      {% endif %}
     </div>
 
     <dl class="meta">

@@ -14,27 +14,12 @@ Progetto universitario di Cybersecurity (Università di Verona) che realizza una
 - **Containerizzazione:** Docker Compose
 - **Test locali:** Virtual Authenticator di Chrome DevTools
 
-## Stato attuale (v2 — Account e persistenza)
+## Stato attuale (v3 — Registrazione passkey)
 
-È stato introdotto il database SQLite (`users`, `credentials`, `challenges`) con volume persistente `passkey_data` e il flusso minimale di creazione account (`GET/POST /register`) con validazione server-side e token CSRF.
-
-La creazione dell'account imposta `pending_user_id` in sessione ma **non** autentica l'utente: l'autenticazione avverrà solo dopo la verifica WebAuthn (v4).
-
-## Configurazione locale
-
-Copia il file di esempio (opzionale per lo sviluppo locale, non committare `.env`):
-
-```bash
-cp .env.example .env
-```
-
-Per generare una `SECRET_KEY` casuale:
-
-```bash
-python3 -c "import secrets; print(secrets.token_hex(32))"
-```
-
-La demo locale usa `http://localhost:5000` (contesto sicuro ammesso dai browser per WebAuthn in sviluppo). In produzione HTTPS è obbligatorio.
+- Creazione account tramite username (`GET/POST /register`).
+- Registrazione di una o più passkey WebAuthn per account (`GET /passkeys/enroll`, `POST /api/webauthn/register/options`, `POST /api/webauthn/register/verify`).
+- Opzioni generate e risposte verificate tramite `py_webauthn` con `resident_key=required`, `user_presence=true`, `user_verification=required`, `expected_rp_id`, `expected_origin` ed `expected_challenge`.
+- Challenge casuali, legate alla sessione, con scadenza (5 minuti) e consumate atomicamente (monouso) su SQLite.
 
 ## Avvio con Docker Compose
 
@@ -42,23 +27,24 @@ La demo locale usa `http://localhost:5000` (contesto sicuro ammesso dai browser 
 docker compose up --build -d
 ```
 
-Verifica dello stato:
+## Configurazione del Virtual Authenticator (Chrome DevTools)
+
+1. Apri Chrome e vai su `http://localhost:5000`.
+2. Apri DevTools (`F12`) → menu `⋮` → **More tools** → **WebAuthn**.
+3. Seleziona **Enable virtual authenticator environment**.
+4. Configura l'autenticatore virtuale con:
+   - **Protocol:** `ctap2`
+   - **Transport:** `internal` (o `usb`)
+   - **Supports resident keys:** ✅ attivo
+   - **Supports user verification:** ✅ attivo
+   - **User verified:** ✅ attivo
+5. Clicca **Add**, poi registra un account su `/register` e vai su `/passkeys/enroll` per creare una o più passkey.
+
+## Comandi utili
 
 ```bash
 docker compose ps
 curl http://localhost:5000/health
-```
-
-Apri `http://localhost:5000` nel browser e usa **Crea account** (`/register`).
-
-Per fermare il container (mantenendo il database nel volume `passkey_data`):
-
-```bash
-docker compose down
-```
-
-Per fermare il container e azzerare anche il database locale:
-
-```bash
-docker compose down -v
+docker compose down      # ferma mantenendo i dati
+docker compose down -v   # ferma e azzera il database SQLite
 ```
