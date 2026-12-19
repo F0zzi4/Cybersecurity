@@ -52,9 +52,11 @@
           </li>
         {% endfor %}
       </ul>
-      <p class="hint">
-        La revoca delle passkey sarà aggiunta in <strong>v5</strong>, dopo il login (<strong>v4</strong>).
-      </p>
+      {% if current_user %}
+        <p class="hint">
+          Per revocare una passkey vai nella pagina <a href="{{ url_for('main.account_page') }}">Account</a>.
+        </p>
+      {% endif %}
     {% else %}
       <p class="hint">Nessuna passkey ancora registrata per questo account.</p>
     {% endif %}

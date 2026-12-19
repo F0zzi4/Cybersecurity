@@ -14,12 +14,13 @@ Progetto universitario di Cybersecurity (Università di Verona) che realizza una
 - **Containerizzazione:** Docker Compose
 - **Test locali:** Virtual Authenticator di Chrome DevTools
 
-## Stato attuale (v4 — Login passkey e sessione)
+## Stato attuale (v5 — Gestione e revoca passkey)
 
 - Creazione account tramite username (`GET/POST /register`).
-- Registrazione passkey WebAuthn (`GET /passkeys/enroll`, `POST /api/webauthn/register/options`, `POST /api/webauthn/register/verify`): la prima passkey può essere associata subito dopo la creazione dell'account; le passkey successive richiedono una sessione autenticata.
-- Login passwordless puro (`GET /login`, `POST /api/webauthn/login/options`, `POST /api/webauthn/login/verify`) con verifica lato server tramite `py_webauthn` (`expected_challenge`, `expected_rp_id`, `expected_origin`, `sign_count`, `require_user_verification=True`), controllo costante su `userHandle` se presente e rotazione della sessione/token CSRF al successo.
-- Area protetta (`GET /account`) e logout (`POST /logout`, protetto da CSRF).
+- Registrazione di una o più passkey WebAuthn (`GET /passkeys/enroll`, `POST /api/webauthn/register/options`, `POST /api/webauthn/register/verify`): la prima passkey può essere associata subito dopo la creazione dell'account; le passkey successive richiedono sessione autenticata.
+- Login passwordless puro (`GET /login`, `POST /api/webauthn/login/options`, `POST /api/webauthn/login/verify`) con verifica server-side tramite `py_webauthn`, rotazione sessione e token CSRF.
+- Gestione e revoca delle passkey dalla pagina protetta `GET /account` (`POST /passkeys/<id>/revoke`): controllo CSRF, verifica di proprietà lato server (no IDOR) e **blocco della revoca dell'ultima passkey** per evitare di restare chiusi fuori dall'account.
+- Visualizzazione dei flag di backup (`BE`/`BS`), data di creazione, ultimo utilizzo e `sign_count`.
 
 ## Avvio con Docker Compose
 
@@ -38,7 +39,7 @@ docker compose up --build -d
    - **Supports resident keys:** ✅ attivo
    - **Supports user verification:** ✅ attivo
    - **User verified:** ✅ attivo
-5. Clicca **Add**, crea un account su `/register`, registra la prima passkey su `/passkeys/enroll`, poi prova il login passwordless su `/login`.
+5. Clicca **Add**, crea un account su `/register`, registra la prima passkey su `/passkeys/enroll`, accedi su `/login`, poi aggiungi o revoca passkey da `/account`.
 
 ## Comandi utili
 

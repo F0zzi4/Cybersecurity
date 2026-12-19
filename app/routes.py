@@ -9,6 +9,7 @@ from typing import Optional
 from flask import (
     Blueprint,
     current_app,
+    flash,
     jsonify,
     redirect,
     render_template,
@@ -28,6 +29,7 @@ from app.db import (
     get_credential_with_user,
     get_credentials_for_user,
     get_user_by_id,
+    revoke_credential_for_user,
     save_credential,
     store_challenge,
     update_credential_usage,
@@ -246,6 +248,33 @@ def account_page():
         return redirect(url_for("main.login_page"))
     credentials = get_credentials_for_user(int(user["id"]))
     return render_template("account.html", user=user, credentials=credentials)
+
+
+@bp.post("/passkeys/<int:credential_id>/revoke")
+def revoke_passkey(credential_id: int):
+    user = get_authenticated_user()
+    if user is None:
+        return redirect(url_for("main.login_page"))
+
+    if not verify_csrf_token(request.form.get("csrf_token", "")):
+        flash("Richiesta non valida o sessione scaduta. Riprova.", "error")
+        return redirect(url_for("main.account_page"))
+
+    status = revoke_credential_for_user(
+        credential_db_id=credential_id,
+        user_id=int(user["id"]),
+    )
+    if status == "not_found":
+        flash("Passkey non trovata.", "error")
+    elif status == "last_key":
+        flash(
+            "Impossibile revocare l'ultima passkey dell'account: aggiungine prima un'altra per evitare il blocco.",
+            "error",
+        )
+    else:
+        flash("Passkey revocata con successo.", "notice")
+
+    return redirect(url_for("main.account_page"))
 
 
 @bp.post("/api/webauthn/register/options")

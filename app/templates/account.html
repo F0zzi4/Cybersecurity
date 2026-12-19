@@ -9,6 +9,14 @@
       Sei autenticato tramite passkey come <code>{{ user["username"] }}</code>.
     </p>
 
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for category, message in messages %}
+        <div class="{{ 'alert' if category == 'error' else 'notice' }}" role="{{ 'alert' if category == 'error' else 'status' }}">
+          {{ message }}
+        </div>
+      {% endfor %}
+    {% endwith %}
+
     <div class="actions">
       <a class="button" href="{{ url_for('main.enroll_page') }}">Aggiungi una passkey</a>
       <form method="post" action="{{ url_for('main.logout') }}" class="inline-form">
@@ -20,26 +28,55 @@
     <hr class="divider" />
 
     <h2>Le tue passkey ({{ credentials|length }})</h2>
+    {% if credentials|length == 1 %}
+      <p class="hint">
+        Questa è l'unica passkey associata al tuo account. Per evitare di
+        restare bloccato fuori, non è possibile revocarla finché non ne registri
+        un'altra.
+      </p>
+    {% endif %}
+
     {% if credentials %}
       <ul class="cred-list">
         {% for cred in credentials %}
-          <li class="cred-item">
-            <strong>{{ cred["label"] }}</strong>
-            <span class="cred-meta">
-              creata il <code>{{ cred["created_at"] }}</code>
-              {% if cred["last_used_at"] %}
-                · ultimo uso: <code>{{ cred["last_used_at"] }}</code>
-              {% endif %}
-              · contatore: <code>{{ cred["sign_count"] }}</code>
-            </span>
+          <li class="cred-item cred-row">
+            <div class="cred-info">
+              <strong>{{ cred["label"] }}</strong>
+              <span class="cred-meta">
+                creata il <code>{{ cred["created_at"] }}</code>
+                {% if cred["last_used_at"] %}
+                  · ultimo uso: <code>{{ cred["last_used_at"] }}</code>
+                {% endif %}
+                · contatore: <code>{{ cred["sign_count"] }}</code>
+              </span>
+              <span class="cred-badges">
+                <span class="badge">{{ "multi-device (BE=1)" if cred["backup_eligible"] else "single-device (BE=0)" }}</span>
+                <span class="badge">{{ "backup attivo (BS=1)" if cred["backup_state"] else "non sincronizzata (BS=0)" }}</span>
+              </span>
+            </div>
+
+            <form
+              method="post"
+              action="{{ url_for('main.revoke_passkey', credential_id=cred['id']) }}"
+              class="inline-form"
+              onsubmit="return confirm('Revocare questa passkey? Non potrà più essere usata per accedere.');"
+            >
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+              <button
+                class="button danger"
+                type="submit"
+                {% if credentials|length <= 1 %}disabled title="Aggiungi un'altra passkey prima di revocare l'ultima"{% endif %}
+              >
+                Revoca
+              </button>
+            </form>
           </li>
         {% endfor %}
       </ul>
-      <p class="hint">
-        La revoca delle passkey sarà aggiunta in <strong>v5</strong>.
-      </p>
     {% else %}
-      <p class="hint">Nessuna passkey registrata.</p>
+      <p class="hint">
+        Nessuna passkey registrata. Aggiungine subito una per mantenere l'accesso all'account.
+      </p>
     {% endif %}
   </section>
 {% endblock %}

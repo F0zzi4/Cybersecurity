@@ -355,3 +355,39 @@ def update_credential_usage(
         ),
     )
     db.commit()
+
+
+def revoke_credential_for_user(*, credential_db_id: int, user_id: int) -> str:
+    """Revoca una passkey solo se appartiene all'utente e non è l'ultima.
+
+    Restituisce uno stato tra: 'deleted', 'not_found', 'last_key'.
+    """
+    db = get_db()
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        owned = db.execute(
+            "SELECT id FROM credentials WHERE id = ? AND user_id = ?",
+            (credential_db_id, user_id),
+        ).fetchone()
+        if owned is None:
+            db.rollback()
+            return "not_found"
+
+        row = db.execute(
+            "SELECT COUNT(*) AS total FROM credentials WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+        total = int(row["total"]) if row else 0
+        if total <= 1:
+            db.rollback()
+            return "last_key"
+
+        db.execute(
+            "DELETE FROM credentials WHERE id = ? AND user_id = ?",
+            (credential_db_id, user_id),
+        )
+        db.commit()
+        return "deleted"
+    except Exception:
+        db.rollback()
+        raise
