@@ -29,7 +29,11 @@
 
       <div class="actions">
         <button id="enroll-submit" class="button" type="submit">Registra passkey</button>
-        <a class="button secondary" href="{{ url_for('main.index') }}">Torna alla home</a>
+        {% if current_user %}
+          <a class="button secondary" href="{{ url_for('main.account_page') }}">Torna all'account</a>
+        {% else %}
+          <a class="button secondary" href="{{ url_for('main.index') }}">Torna alla home</a>
+        {% endif %}
       </div>
     </form>
 

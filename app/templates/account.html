@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+
+{% block title %}Account — Passkey Demo{% endblock %}
+
+{% block content %}
+  <section class="card">
+    <h1>Ciao, {{ user["display_name"] }}</h1>
+    <p>
+      Sei autenticato tramite passkey come <code>{{ user["username"] }}</code>.
+    </p>
+
+    <div class="actions">
+      <a class="button" href="{{ url_for('main.enroll_page') }}">Aggiungi una passkey</a>
+      <form method="post" action="{{ url_for('main.logout') }}" class="inline-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+        <button class="button secondary" type="submit">Esci</button>
+      </form>
+    </div>
+
+    <hr class="divider" />
+
+    <h2>Le tue passkey ({{ credentials|length }})</h2>
+    {% if credentials %}
+      <ul class="cred-list">
+        {% for cred in credentials %}
+          <li class="cred-item">
+            <strong>{{ cred["label"] }}</strong>
+            <span class="cred-meta">
+              creata il <code>{{ cred["created_at"] }}</code>
+              {% if cred["last_used_at"] %}
+                · ultimo uso: <code>{{ cred["last_used_at"] }}</code>
+              {% endif %}
+              · contatore: <code>{{ cred["sign_count"] }}</code>
+            </span>
+          </li>
+        {% endfor %}
+      </ul>
+      <p class="hint">
+        La revoca delle passkey sarà aggiunta in <strong>v5</strong>.
+      </p>
+    {% else %}
+      <p class="hint">Nessuna passkey registrata.</p>
+    {% endif %}
+  </section>
+{% endblock %}

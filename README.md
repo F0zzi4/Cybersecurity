@@ -10,16 +10,16 @@ Progetto universitario di Cybersecurity (Università di Verona) che realizza una
 - **WebAuthn:** `webauthn` (`py_webauthn`) per la generazione e verifica lato server di opzioni e risposte
 - **Persistenza:** SQLite (`sqlite3` della libreria standard) su volume Docker
 - **Identità account:** `username` (univoco, case-insensitive) + `user_handle` casuale opaco (32 byte)
-- **Modalità login prevista (v4):** passwordless puro (*discoverable credentials* / resident keys)
+- **Modalità login:** passwordless puro (*discoverable credentials* / resident keys, senza campo username)
 - **Containerizzazione:** Docker Compose
 - **Test locali:** Virtual Authenticator di Chrome DevTools
 
-## Stato attuale (v3 — Registrazione passkey)
+## Stato attuale (v4 — Login passkey e sessione)
 
 - Creazione account tramite username (`GET/POST /register`).
-- Registrazione di una o più passkey WebAuthn per account (`GET /passkeys/enroll`, `POST /api/webauthn/register/options`, `POST /api/webauthn/register/verify`).
-- Opzioni generate e risposte verificate tramite `py_webauthn` con `resident_key=required`, `user_presence=true`, `user_verification=required`, `expected_rp_id`, `expected_origin` ed `expected_challenge`.
-- Challenge casuali, legate alla sessione, con scadenza (5 minuti) e consumate atomicamente (monouso) su SQLite.
+- Registrazione passkey WebAuthn (`GET /passkeys/enroll`, `POST /api/webauthn/register/options`, `POST /api/webauthn/register/verify`): la prima passkey può essere associata subito dopo la creazione dell'account; le passkey successive richiedono una sessione autenticata.
+- Login passwordless puro (`GET /login`, `POST /api/webauthn/login/options`, `POST /api/webauthn/login/verify`) con verifica lato server tramite `py_webauthn` (`expected_challenge`, `expected_rp_id`, `expected_origin`, `sign_count`, `require_user_verification=True`), controllo costante su `userHandle` se presente e rotazione della sessione/token CSRF al successo.
+- Area protetta (`GET /account`) e logout (`POST /logout`, protetto da CSRF).
 
 ## Avvio con Docker Compose
 
@@ -38,7 +38,7 @@ docker compose up --build -d
    - **Supports resident keys:** ✅ attivo
    - **Supports user verification:** ✅ attivo
    - **User verified:** ✅ attivo
-5. Clicca **Add**, poi registra un account su `/register` e vai su `/passkeys/enroll` per creare una o più passkey.
+5. Clicca **Add**, crea un account su `/register`, registra la prima passkey su `/passkeys/enroll`, poi prova il login passwordless su `/login`.
 
 ## Comandi utili
 

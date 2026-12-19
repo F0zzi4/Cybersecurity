@@ -1,14 +1,18 @@
-"""Wrapper minimale attorno a py_webauthn per la cerimonia di registrazione."""
+"""Wrapper minimale attorno a py_webauthn per registrazione e autenticazione."""
 
 import json
 import sqlite3
 from typing import Any
 
 from webauthn import (
+    generate_authentication_options,
     generate_registration_options,
     options_to_json,
+    verify_authentication_response,
     verify_registration_response,
 )
+from webauthn.authentication.verify_authentication_response import VerifiedAuthentication
+from webauthn.helpers import base64url_to_bytes
 from webauthn.helpers.structs import (
     AttestationConveyancePreference,
     AuthenticatorSelectionCriteria,
@@ -47,7 +51,7 @@ def create_registration_options(
     """Genera le opzioni PublicKeyCredentialCreationOptions tramite py_webauthn.
 
     Richiede resident key (discoverable credential) e user verification per
-    abilitare il login passwordless puro in v4.
+    abilitare il login passwordless puro.
     """
     exclude_credentials = [
         PublicKeyCredentialDescriptor(
@@ -90,6 +94,45 @@ def verify_passkey_registration(
         expected_rp_id=cfg.rp_id,
         expected_origin=cfg.origin,
         require_user_presence=True,
+        require_user_verification=True,
+    )
+    backup_eligible = verified.credential_device_type == CredentialDeviceType.MULTI_DEVICE
+    return verified, backup_eligible
+
+
+def create_authentication_options(cfg: Config) -> tuple[bytes, dict[str, Any]]:
+    """Genera opzioni PublicKeyCredentialRequestOptions per login passwordless puro.
+
+    Omettendo allow_credentials, il browser propone le discoverable credentials
+    (resident keys) associate al RP ID corrente.
+    """
+    options = generate_authentication_options(
+        rp_id=cfg.rp_id,
+        user_verification=UserVerificationRequirement.REQUIRED,
+    )
+    return options.challenge, json.loads(options_to_json(options))
+
+
+def decode_b64url(value: str) -> bytes:
+    """Decodifica un campo Base64URL tramite helper di py_webauthn."""
+    return base64url_to_bytes(value)
+
+
+def verify_passkey_authentication(
+    cfg: Config,
+    credential_payload: dict[str, Any],
+    expected_challenge: bytes,
+    credential_public_key: bytes,
+    credential_current_sign_count: int,
+) -> tuple[VerifiedAuthentication, bool]:
+    """Verifica l'asserzione WebAuthn tramite py_webauthn."""
+    verified = verify_authentication_response(
+        credential=credential_payload,
+        expected_challenge=expected_challenge,
+        expected_rp_id=cfg.rp_id,
+        expected_origin=cfg.origin,
+        credential_public_key=credential_public_key,
+        credential_current_sign_count=credential_current_sign_count,
         require_user_verification=True,
     )
     backup_eligible = verified.credential_device_type == CredentialDeviceType.MULTI_DEVICE

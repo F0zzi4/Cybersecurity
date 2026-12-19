@@ -1,4 +1,4 @@
-"""Route principali dell'applicazione (v3: account e registrazione passkey)."""
+"""Route principali dell'applicazione (v4: account, registrazione e login passkey)."""
 
 import hmac
 import logging
@@ -25,13 +25,18 @@ from app.db import (
     count_credentials_for_user,
     count_users,
     create_user,
+    get_credential_with_user,
     get_credentials_for_user,
     get_user_by_id,
     save_credential,
     store_challenge,
+    update_credential_usage,
 )
 from app.webauthn_service import (
+    create_authentication_options,
     create_registration_options,
+    decode_b64url,
+    verify_passkey_authentication,
     verify_passkey_registration,
 )
 
@@ -61,20 +66,40 @@ def verify_csrf_token(submitted_token: str) -> bool:
     return hmac.compare_digest(expected, submitted_token)
 
 
-def get_enrollment_user():
-    """Restituisce l'utente abilitato alla registrazione passkey.
-
-    Priorità a authenticated_user_id (introdotto in v4). In v3 permette anche
-    pending_user_id così da poter testare subito la registrazione di una o più
-    passkey per lo stesso account prima dell'implementazione del login.
-    """
-    user_id = session.get("authenticated_user_id") or session.get("pending_user_id")
+def get_authenticated_user():
+    """Restituisce l'utente autenticato tramite passkey, se presente."""
+    user_id = session.get("authenticated_user_id")
     if user_id is None:
         return None
     user = get_user_by_id(int(user_id))
     if user is None:
         session.pop("authenticated_user_id", None)
+    return user
+
+
+def get_enrollment_user():
+    """Restituisce l'utente abilitato a registrare una passkey.
+
+    - Un utente autenticato può aggiungere ulteriori passkey al proprio account.
+    - Un account appena creato (pending_user_id) può registrare la PRIMA passkey
+      solo se non ne ha ancora alcuna; poi dovrà autenticarsi via passkey.
+    """
+    auth_user = get_authenticated_user()
+    if auth_user is not None:
+        return auth_user
+
+    pending_user_id = session.get("pending_user_id")
+    if pending_user_id is None:
+        return None
+
+    user = get_user_by_id(int(pending_user_id))
+    if user is None:
         session.pop("pending_user_id", None)
+        return None
+
+    if count_credentials_for_user(int(user["id"])) > 0:
+        return None
+
     return user
 
 
@@ -89,15 +114,20 @@ def _extract_transports(payload: dict) -> list[str]:
 
 
 @bp.app_context_processor
-def inject_csrf_token():
-    return {"csrf_token": get_csrf_token}
+def inject_template_context():
+    return {
+        "csrf_token": get_csrf_token,
+        "current_user": get_authenticated_user(),
+    }
 
 
 @bp.get("/")
 def index():
     cfg = current_app.config["APP_CONFIG"]
-    pending_user = get_enrollment_user()
-    pending_count = count_credentials_for_user(int(pending_user["id"])) if pending_user else 0
+    auth_user = get_authenticated_user()
+    pending_user = get_enrollment_user() if auth_user is None else None
+    active_user = auth_user or pending_user
+    passkey_count = count_credentials_for_user(int(active_user["id"])) if active_user else 0
 
     return render_template(
         "index.html",
@@ -106,7 +136,7 @@ def index():
         origin=cfg.origin,
         user_count=count_users(),
         pending_user=pending_user,
-        pending_passkey_count=pending_count,
+        passkey_count=passkey_count,
     )
 
 
@@ -171,8 +201,7 @@ def register_submit():
             409,
         )
 
-    # Teniamo separato l'account in attesa di prima passkey dall'utente autenticato:
-    # authenticated_user_id verrà impostato solo dopo verifica WebAuthn (v4).
+    # Teniamo separato l'account in attesa della prima passkey dall'utente autenticato.
     session["pending_user_id"] = int(user["id"])
     return redirect(url_for("main.account_created"))
 
@@ -189,10 +218,34 @@ def account_created():
 def enroll_page():
     user = get_enrollment_user()
     if user is None:
-        return redirect(url_for("main.register_form"))
+        return redirect(url_for("main.login_page"))
 
     credentials = get_credentials_for_user(int(user["id"]))
     return render_template("enroll.html", user=user, credentials=credentials)
+
+
+@bp.get("/login")
+def login_page():
+    if get_authenticated_user() is not None:
+        return redirect(url_for("main.account_page"))
+    return render_template("login.html")
+
+
+@bp.post("/logout")
+def logout():
+    if not verify_csrf_token(request.form.get("csrf_token", "")):
+        return redirect(url_for("main.index"))
+    session.clear()
+    return redirect(url_for("main.index"))
+
+
+@bp.get("/account")
+def account_page():
+    user = get_authenticated_user()
+    if user is None:
+        return redirect(url_for("main.login_page"))
+    credentials = get_credentials_for_user(int(user["id"]))
+    return render_template("account.html", user=user, credentials=credentials)
 
 
 @bp.post("/api/webauthn/register/options")
@@ -202,7 +255,7 @@ def webauthn_register_options():
 
     user = get_enrollment_user()
     if user is None:
-        return jsonify({"error": "Nessun account attivo per la registrazione passkey."}), 401
+        return jsonify({"error": "Autenticati con una passkey per aggiungerne di nuove."}), 401
 
     cfg = current_app.config["APP_CONFIG"]
     existing_creds = get_credentials_for_user(int(user["id"]))
@@ -227,7 +280,7 @@ def webauthn_register_verify():
 
     user = get_enrollment_user()
     if user is None:
-        return jsonify({"error": "Nessun account attivo per la registrazione passkey."}), 401
+        return jsonify({"error": "Autenticati con una passkey per aggiungerne di nuove."}), 401
 
     payload: Optional[dict] = request.get_json(silent=True)
     if not isinstance(payload, dict):
@@ -284,10 +337,19 @@ def webauthn_register_verify():
     except DuplicateCredentialError:
         return jsonify({"error": "Questa passkey è già registrata."}), 409
 
+    # Se era una prima registrazione tramite pending_user_id, chiudiamo la finestra
+    # di setup: da questo momento l'utente accede tramite passkey.
+    if get_authenticated_user() is None:
+        session.pop("pending_user_id", None)
+        next_url = url_for("main.login_page")
+    else:
+        next_url = url_for("main.account_page")
+
     return (
         jsonify(
             {
                 "status": "ok",
+                "next_url": next_url,
                 "credential": {
                     "id": int(saved["id"]),
                     "label": saved["label"],
@@ -298,4 +360,112 @@ def webauthn_register_verify():
             }
         ),
         201,
+    )
+
+
+@bp.post("/api/webauthn/login/options")
+def webauthn_login_options():
+    if not verify_csrf_token(request.headers.get("X-CSRF-Token", "")):
+        return jsonify({"error": "Token CSRF non valido o mancante."}), 403
+
+    cfg = current_app.config["APP_CONFIG"]
+    challenge, options = create_authentication_options(cfg)
+
+    session_nonce = secrets.token_urlsafe(32)
+    store_challenge(
+        challenge=challenge,
+        purpose="authentication",
+        session_nonce=session_nonce,
+        user_id=None,
+        ttl_seconds=CHALLENGE_TTL_SECONDS,
+    )
+    session["auth_challenge_nonce"] = session_nonce
+    return jsonify(options), 200
+
+
+@bp.post("/api/webauthn/login/verify")
+def webauthn_login_verify():
+    if not verify_csrf_token(request.headers.get("X-CSRF-Token", "")):
+        return jsonify({"error": "Token CSRF non valido o mancante."}), 403
+
+    payload: Optional[dict] = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"error": "Payload JSON non valido."}), 400
+
+    credential_payload = payload.get("credential")
+    if not isinstance(credential_payload, dict):
+        return jsonify({"error": "Asserzione WebAuthn mancante."}), 400
+
+    session_nonce = session.pop("auth_challenge_nonce", None)
+    if not session_nonce:
+        return jsonify({"error": "Challenge di autenticazione assente o già utilizzata."}), 400
+
+    expected_challenge = consume_challenge(
+        purpose="authentication",
+        session_nonce=session_nonce,
+        user_id=None,
+    )
+    if expected_challenge is None:
+        return jsonify({"error": "Challenge scaduta, già usata o non valida."}), 400
+
+    raw_id_b64 = credential_payload.get("rawId") or credential_payload.get("id")
+    if not isinstance(raw_id_b64, str) or not raw_id_b64:
+        return jsonify({"error": "Identificatore credenziale mancante."}), 400
+
+    try:
+        credential_id_bytes = decode_b64url(raw_id_b64)
+    except Exception:
+        return jsonify({"error": "Identificatore credenziale non valido."}), 400
+
+    cred = get_credential_with_user(credential_id_bytes)
+    if cred is None:
+        return jsonify({"error": "Autenticazione fallita."}), 401
+
+    response_obj = credential_payload.get("response")
+    if isinstance(response_obj, dict):
+        raw_user_handle = response_obj.get("userHandle")
+        if raw_user_handle:
+            try:
+                user_handle_bytes = decode_b64url(raw_user_handle)
+            except Exception:
+                return jsonify({"error": "Autenticazione fallita."}), 401
+            if not hmac.compare_digest(user_handle_bytes, bytes(cred["user_handle"])):
+                return jsonify({"error": "Autenticazione fallita."}), 401
+
+    cfg = current_app.config["APP_CONFIG"]
+    try:
+        verified, backup_eligible = verify_passkey_authentication(
+            cfg=cfg,
+            credential_payload=credential_payload,
+            expected_challenge=expected_challenge,
+            credential_public_key=bytes(cred["public_key"]),
+            credential_current_sign_count=int(cred["sign_count"]),
+        )
+    except WebAuthnException:
+        logger.warning("Verifica login WebAuthn fallita per credential_db_id=%s.", cred["id"])
+        return jsonify({"error": "Autenticazione fallita."}), 401
+    except Exception:
+        logger.exception("Errore inatteso nella verifica login WebAuthn.")
+        return jsonify({"error": "Errore durante l'autenticazione."}), 400
+
+    update_credential_usage(
+        credential_db_id=int(cred["id"]),
+        new_sign_count=verified.new_sign_count,
+        backup_eligible=backup_eligible,
+        backup_state=verified.credential_backed_up,
+    )
+
+    # Pulizia della sessione precedente e rotazione CSRF dopo login riuscito.
+    session.clear()
+    session["authenticated_user_id"] = int(cred["user_id"])
+    session["csrf_token"] = secrets.token_urlsafe(32)
+
+    return (
+        jsonify(
+            {
+                "status": "ok",
+                "redirect_url": url_for("main.account_page"),
+            }
+        ),
+        200,
     )

@@ -230,3 +230,18 @@ code {
   opacity: 0.6;
   cursor: not-allowed;
 }
+
+.inline-form {
+  display: inline;
+  margin: 0;
+}
+
+.link-button {
+  font: inherit;
+  color: var(--accent);
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-decoration: underline;
+}

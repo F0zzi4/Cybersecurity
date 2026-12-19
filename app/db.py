@@ -307,3 +307,51 @@ def count_credentials_for_user(user_id: int) -> int:
         .fetchone()
     )
     return int(row["total"]) if row else 0
+
+
+def get_credential_with_user(credential_id: bytes) -> Optional[sqlite3.Row]:
+    """Recupera una credenziale e i dati essenziali dell'account associato."""
+    return (
+        get_db()
+        .execute(
+            """
+            SELECT c.id, c.user_id, c.credential_id, c.public_key, c.sign_count,
+                   c.label, c.backup_eligible, c.backup_state,
+                   u.username, u.display_name, u.user_handle
+            FROM credentials c
+            JOIN users u ON u.id = c.user_id
+            WHERE c.credential_id = ?
+            """,
+            (credential_id,),
+        )
+        .fetchone()
+    )
+
+
+def update_credential_usage(
+    *,
+    credential_db_id: int,
+    new_sign_count: int,
+    backup_eligible: bool,
+    backup_state: bool,
+) -> None:
+    """Aggiorna sign_count, flag di backup e timestamp dell'ultimo utilizzo."""
+    db = get_db()
+    db.execute(
+        """
+        UPDATE credentials
+        SET sign_count = ?,
+            backup_eligible = ?,
+            backup_state = ?,
+            last_used_at = ?
+        WHERE id = ?
+        """,
+        (
+            new_sign_count,
+            1 if backup_eligible else 0,
+            1 if backup_state else 0,
+            utc_now_iso(),
+            credential_db_id,
+        ),
+    )
+    db.commit()

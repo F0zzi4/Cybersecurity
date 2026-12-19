@@ -11,7 +11,16 @@
       <div class="container">
         <a class="brand" href="{{ url_for('main.index') }}">Passkey Demo</a>
         <nav class="site-nav">
-          <a href="{{ url_for('main.register_form') }}">Crea account</a>
+          {% if current_user %}
+            <a href="{{ url_for('main.account_page') }}">{{ current_user["username"] }}</a>
+            <form method="post" action="{{ url_for('main.logout') }}" class="inline-form">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+              <button class="link-button" type="submit">Esci</button>
+            </form>
+          {% else %}
+            <a href="{{ url_for('main.login_page') }}">Accedi</a>
+            <a href="{{ url_for('main.register_form') }}">Crea account</a>
+          {% endif %}
           <span class="tag">FIDO2 / WebAuthn</span>
         </nav>
       </div>
