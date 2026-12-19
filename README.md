@@ -4,32 +4,41 @@ Progetto universitario di Cybersecurity (Università di Verona) che realizza una
 
 > **Nota didattica:** questo progetto è pensato per scopi di studio e dimostrazione locale. Non è destinato all'uso in produzione.
 
-## Stack previsto
+## Stack
 
 - **Backend:** Python + Flask
 - **WebAuthn:** `webauthn` (`py_webauthn`) per la generazione e verifica lato server di opzioni e risposte
-- **Persistenza:** SQLite (`sqlite3` della libreria standard)
-- **Containerizzazione:** Docker Compose (aggiunto in v1)
+- **Persistenza:** SQLite (`sqlite3` della libreria standard, aggiunto in v2)
+- **Containerizzazione:** Docker Compose
 - **Test locali:** Virtual Authenticator di Chrome DevTools
 
-## Stato attuale (v0 — Scheletro del progetto)
+## Stato attuale (v1 — Avvio riproducibile)
 
-In questa prima versione sono presenti solo la struttura base del repository, la configurazione tramite variabili d'ambiente e le dipendenze principali:
+L'app Flask minimale espone la pagina iniziale (`/`) e un endpoint di stato (`/health`), ed è avviabile tramite Docker Compose con le dipendenze installate nel container.
 
 ```text
 .
 ├── app/
 │   ├── __init__.py
-│   └── config.py
+│   ├── config.py
+│   ├── routes.py
+│   ├── static/
+│   │   └── style.css
+│   └── templates/
+│       ├── base.html
+│       └── index.html
+├── .dockerignore
 ├── .env.example
 ├── .gitignore
+├── Dockerfile
+├── docker-compose.yml
 ├── requirements.txt
 └── README.md
 ```
 
-## Configurazione iniziale
+## Configurazione locale
 
-Copia il file di esempio delle variabili d'ambiente (senza committare `.env`):
+Copia il file di esempio (opzionale per v1, non committare `.env`):
 
 ```bash
 cp .env.example .env
@@ -41,8 +50,31 @@ Per generare una `SECRET_KEY` casuale:
 python3 -c "import secrets; print(secrets.token_hex(32))"
 ```
 
-## Verifica rapida della configurazione (v0)
+Per ora la demo locale usa `http://localhost:5000`: i browser trattano `localhost` come *secure context* valido per WebAuthn in sviluppo. In produzione HTTPS è obbligatorio.
+
+## Avvio con Docker Compose
 
 ```bash
-python3 -c "from app.config import load_config; c = load_config(); print(c.rp_id, c.origin, c.port, 'ephemeral:', c.using_ephemeral_secret)"
+docker compose up --build -d
+```
+
+Verifica dello stato:
+
+```bash
+docker compose ps
+curl http://localhost:5000/health
+```
+
+Risposta attesa:
+
+```json
+{"status":"ok"}
+```
+
+Apri `http://localhost:5000` nel browser per vedere la pagina iniziale.
+
+Per fermare e rimuovere il container:
+
+```bash
+docker compose down
 ```

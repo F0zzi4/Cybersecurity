@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+
+{% block title %}{{ rp_name }}{% endblock %}
+
+{% block content %}
+  <section class="card">
+    <h1>{{ rp_name }}</h1>
+    <p>
+      Ambiente locale attivo. Nelle prossime versioni verranno aggiunti
+      registrazione account, registrazione passkey, login passwordless e
+      gestione delle credenziali.
+    </p>
+    <dl class="meta">
+      <dt>RP ID</dt>
+      <dd><code>{{ rp_id }}</code></dd>
+      <dt>Origin</dt>
+      <dd><code>{{ origin }}</code></dd>
+      <dt>Healthcheck</dt>
+      <dd><a href="{{ url_for('main.health') }}"><code>/health</code></a></dd>
+    </dl>
+  </section>
+{% endblock %}
