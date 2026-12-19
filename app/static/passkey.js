@@ -247,7 +247,19 @@ function initLoginButton() {
   });
 }
 
+function initRevokeForms() {
+  const forms = document.querySelectorAll(".revoke-form");
+  forms.forEach((form) => {
+    form.addEventListener("submit", (event) => {
+      if (!window.confirm("Revocare questa passkey? Non potrà più essere usata per accedere.")) {
+        event.preventDefault();
+      }
+    });
+  });
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   initEnrollForm();
   initLoginButton();
+  initRevokeForms();
 });

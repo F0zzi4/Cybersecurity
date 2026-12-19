@@ -58,8 +58,7 @@
             <form
               method="post"
               action="{{ url_for('main.revoke_passkey', credential_id=cred['id']) }}"
-              class="inline-form"
-              onsubmit="return confirm('Revocare questa passkey? Non potrà più essere usata per accedere.');"
+              class="inline-form revoke-form"
             >
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
               <button
@@ -79,4 +78,6 @@
       </p>
     {% endif %}
   </section>
+
+  <script src="{{ url_for('static', filename='passkey.js') }}" defer></script>
 {% endblock %}
