@@ -1,0 +1,34 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+.venv/
+env/
+.env
+
+# Database locale
+data/
+*.db
+*.sqlite
+*.sqlite3
+
+# Certificati locali (se generati per HTTPS in sviluppo)
+certs/
+*.pem
+*.key
+*.crt
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# File temporanei / output build report
+*.aux
+*.log
+*.out
+*.toc
