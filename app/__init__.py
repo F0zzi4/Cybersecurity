@@ -5,6 +5,7 @@ import logging
 from flask import Flask
 
 from app.config import load_config
+from app.db import init_db
 from app.routes import bp as main_bp
 
 
@@ -27,5 +28,6 @@ def create_app() -> Flask:
             "SECRET_KEY non impostata: uso una chiave effimera per questo processo."
         )
 
+    init_db(app)
     app.register_blueprint(main_bp)
     return app

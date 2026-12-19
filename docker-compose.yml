@@ -8,9 +8,11 @@ services:
       RP_ID: "${RP_ID:-localhost}"
       RP_NAME: "${RP_NAME:-Passkey Demo (UniVR)}"
       ORIGIN: "${ORIGIN:-http://localhost:5000}"
-      DATABASE_PATH: "${DATABASE_PATH:-data/passkey_demo.db}"
+      DATABASE_PATH: "${DATABASE_PATH:-/app/data/passkey_demo.db}"
       FLASK_DEBUG: "${FLASK_DEBUG:-0}"
       PORT: "5000"
+    volumes:
+      - passkey_data:/app/data
     healthcheck:
       test:
         [
@@ -23,3 +25,6 @@ services:
       timeout: 5s
       retries: 3
       start_period: 5s
+
+volumes:
+  passkey_data:

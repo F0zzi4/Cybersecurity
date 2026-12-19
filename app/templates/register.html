@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+
+{% block title %}Crea account — Passkey Demo{% endblock %}
+
+{% block content %}
+  <section class="card">
+    <h1>Crea un account</h1>
+    <p>
+      Nessuna password richiesta: l'identità dell'account è associata a uno
+      <code>user_handle</code> casuale e opaco generato dal server.
+    </p>
+
+    {% if error %}
+      <div class="alert" role="alert">{{ error }}</div>
+    {% endif %}
+
+    <form method="post" action="{{ url_for('main.register_submit') }}" class="form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+
+      <div class="field">
+        <label for="username">Username</label>
+        <input
+          id="username"
+          name="username"
+          type="text"
+          value="{{ username }}"
+          minlength="3"
+          maxlength="32"
+          pattern="[A-Za-z0-9._-]{3,32}"
+          autocomplete="username"
+          required
+        />
+        <small>3–32 caratteri: lettere, numeri, <code>.</code>, <code>_</code>, <code>-</code>.</small>
+      </div>
+
+      <div class="field">
+        <label for="display_name">Nome visualizzato (opzionale)</label>
+        <input
+          id="display_name"
+          name="display_name"
+          type="text"
+          value="{{ display_name }}"
+          maxlength="64"
+          autocomplete="name"
+        />
+      </div>
+
+      <div class="actions">
+        <button class="button" type="submit">Crea account</button>
+        <a class="button secondary" href="{{ url_for('main.index') }}">Annulla</a>
+      </div>
+    </form>
+  </section>
+{% endblock %}

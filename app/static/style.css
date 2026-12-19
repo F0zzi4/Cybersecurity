@@ -6,6 +6,12 @@
   --muted: #57606a;
   --border: #d0d7de;
   --accent: #0969da;
+  --accent-contrast: #ffffff;
+  --danger-bg: #ffebe9;
+  --danger-border: #cf222e;
+  --danger-text: #82071e;
+  --notice-bg: #ddf4ff;
+  --notice-border: #0969da;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -16,6 +22,12 @@
     --muted: #8b949e;
     --border: #30363d;
     --accent: #58a6ff;
+    --accent-contrast: #0d1117;
+    --danger-bg: #3b1219;
+    --danger-border: #f85149;
+    --danger-text: #ffdcd7;
+    --notice-bg: #0d2638;
+    --notice-border: #58a6ff;
   }
 }
 
@@ -48,6 +60,13 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 1rem;
+}
+
+.site-nav {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
 }
 
 .brand {
@@ -89,6 +108,77 @@ body {
 
 .meta dd {
   margin: 0;
+}
+
+.form {
+  display: grid;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.field {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.field label {
+  font-weight: 600;
+}
+
+.field input {
+  font: inherit;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.field small {
+  color: var(--muted);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 1.25rem;
+}
+
+.button {
+  display: inline-block;
+  font: inherit;
+  font-weight: 600;
+  padding: 0.5rem 0.95rem;
+  border-radius: 6px;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--accent-contrast);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.button.secondary {
+  background: transparent;
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.alert {
+  margin-top: 1rem;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger-text);
+  border-radius: 6px;
+}
+
+.notice {
+  margin-top: 1rem;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--notice-border);
+  background: var(--notice-bg);
+  border-radius: 6px;
 }
 
 a {

@@ -10,7 +10,10 @@
     <header class="site-header">
       <div class="container">
         <a class="brand" href="{{ url_for('main.index') }}">Passkey Demo</a>
-        <span class="tag">FIDO2 / WebAuthn</span>
+        <nav class="site-nav">
+          <a href="{{ url_for('main.register_form') }}">Crea account</a>
+          <span class="tag">FIDO2 / WebAuthn</span>
+        </nav>
       </div>
     </header>
 

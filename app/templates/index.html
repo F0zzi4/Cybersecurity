@@ -6,15 +6,30 @@
   <section class="card">
     <h1>{{ rp_name }}</h1>
     <p>
-      Ambiente locale attivo. Nelle prossime versioni verranno aggiunti
-      registrazione account, registrazione passkey, login passwordless e
-      gestione delle credenziali.
+      Ambiente locale attivo con persistenza SQLite. Crea un account tramite
+      username per prepararti alla registrazione delle passkey (v3) e al login
+      passwordless puro con discoverable credentials (v4).
     </p>
+
+    {% if pending_user %}
+      <div class="notice">
+        Account creato: <strong>{{ pending_user["username"] }}</strong>
+        ({{ pending_user["display_name"] }}). Non è ancora autenticato: la
+        registrazione della passkey verrà aggiunta in v3.
+      </div>
+    {% endif %}
+
+    <div class="actions">
+      <a class="button" href="{{ url_for('main.register_form') }}">Crea un account</a>
+    </div>
+
     <dl class="meta">
       <dt>RP ID</dt>
       <dd><code>{{ rp_id }}</code></dd>
       <dt>Origin</dt>
       <dd><code>{{ origin }}</code></dd>
+      <dt>Account registrati</dt>
+      <dd>{{ user_count }}</dd>
       <dt>Healthcheck</dt>
       <dd><a href="{{ url_for('main.health') }}"><code>/health</code></a></dd>
     </dl>

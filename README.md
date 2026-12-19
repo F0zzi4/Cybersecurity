@@ -4,41 +4,25 @@ Progetto universitario di Cybersecurity (Università di Verona) che realizza una
 
 > **Nota didattica:** questo progetto è pensato per scopi di studio e dimostrazione locale. Non è destinato all'uso in produzione.
 
-## Stack
+## Stack e scelte progettuali
 
 - **Backend:** Python + Flask
 - **WebAuthn:** `webauthn` (`py_webauthn`) per la generazione e verifica lato server di opzioni e risposte
-- **Persistenza:** SQLite (`sqlite3` della libreria standard, aggiunto in v2)
+- **Persistenza:** SQLite (`sqlite3` della libreria standard) su volume Docker
+- **Identità account:** `username` (univoco, case-insensitive) + `user_handle` casuale opaco (32 byte)
+- **Modalità login prevista (v4):** passwordless puro (*discoverable credentials* / resident keys)
 - **Containerizzazione:** Docker Compose
 - **Test locali:** Virtual Authenticator di Chrome DevTools
 
-## Stato attuale (v1 — Avvio riproducibile)
+## Stato attuale (v2 — Account e persistenza)
 
-L'app Flask minimale espone la pagina iniziale (`/`) e un endpoint di stato (`/health`), ed è avviabile tramite Docker Compose con le dipendenze installate nel container.
+È stato introdotto il database SQLite (`users`, `credentials`, `challenges`) con volume persistente `passkey_data` e il flusso minimale di creazione account (`GET/POST /register`) con validazione server-side e token CSRF.
 
-```text
-.
-├── app/
-│   ├── __init__.py
-│   ├── config.py
-│   ├── routes.py
-│   ├── static/
-│   │   └── style.css
-│   └── templates/
-│       ├── base.html
-│       └── index.html
-├── .dockerignore
-├── .env.example
-├── .gitignore
-├── Dockerfile
-├── docker-compose.yml
-├── requirements.txt
-└── README.md
-```
+La creazione dell'account imposta `pending_user_id` in sessione ma **non** autentica l'utente: l'autenticazione avverrà solo dopo la verifica WebAuthn (v4).
 
 ## Configurazione locale
 
-Copia il file di esempio (opzionale per v1, non committare `.env`):
+Copia il file di esempio (opzionale per lo sviluppo locale, non committare `.env`):
 
 ```bash
 cp .env.example .env
@@ -50,7 +34,7 @@ Per generare una `SECRET_KEY` casuale:
 python3 -c "import secrets; print(secrets.token_hex(32))"
 ```
 
-Per ora la demo locale usa `http://localhost:5000`: i browser trattano `localhost` come *secure context* valido per WebAuthn in sviluppo. In produzione HTTPS è obbligatorio.
+La demo locale usa `http://localhost:5000` (contesto sicuro ammesso dai browser per WebAuthn in sviluppo). In produzione HTTPS è obbligatorio.
 
 ## Avvio con Docker Compose
 
@@ -65,16 +49,16 @@ docker compose ps
 curl http://localhost:5000/health
 ```
 
-Risposta attesa:
+Apri `http://localhost:5000` nel browser e usa **Crea account** (`/register`).
 
-```json
-{"status":"ok"}
-```
-
-Apri `http://localhost:5000` nel browser per vedere la pagina iniziale.
-
-Per fermare e rimuovere il container:
+Per fermare il container (mantenendo il database nel volume `passkey_data`):
 
 ```bash
 docker compose down
+```
+
+Per fermare il container e azzerare anche il database locale:
+
+```bash
+docker compose down -v
 ```
