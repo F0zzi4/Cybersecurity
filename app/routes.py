@@ -477,10 +477,16 @@ def webauthn_login_verify():
         logger.exception("Errore inatteso nella verifica login WebAuthn.")
         return jsonify({"error": "Errore durante l'autenticazione."}), 400
 
+    if backup_eligible != bool(cred["backup_eligible"]):
+        logger.warning(
+            "Flag BE (backup_eligible) modificato per credential_db_id=%s.",
+            cred["id"],
+        )
+        return jsonify({"error": "Autenticazione fallita."}), 401
+
     update_credential_usage(
         credential_db_id=int(cred["id"]),
         new_sign_count=verified.new_sign_count,
-        backup_eligible=backup_eligible,
         backup_state=verified.credential_backed_up,
     )
 

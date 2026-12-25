@@ -332,23 +332,24 @@ def update_credential_usage(
     *,
     credential_db_id: int,
     new_sign_count: int,
-    backup_eligible: bool,
     backup_state: bool,
 ) -> None:
-    """Aggiorna sign_count, flag di backup e timestamp dell'ultimo utilizzo."""
+    """Aggiorna sign_count, backup_state (BS) e timestamp dell'ultimo utilizzo.
+
+    Per WebAuthn L3 §7.2, backup_eligible (BE) non deve cambiare dopo la
+    registrazione e quindi non viene sovrascritto qui.
+    """
     db = get_db()
     db.execute(
         """
         UPDATE credentials
         SET sign_count = ?,
-            backup_eligible = ?,
             backup_state = ?,
             last_used_at = ?
         WHERE id = ?
         """,
         (
             new_sign_count,
-            1 if backup_eligible else 0,
             1 if backup_state else 0,
             utc_now_iso(),
             credential_db_id,

@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <title>Bozza Report — Autenticazione Passwordless con Passkey (FIDO2/WebAuthn)</title>
+    <style>
+      body {
+        font-family: Calibri, Arial, sans-serif;
+        font-size: 11pt;
+        line-height: 1.45;
+        color: #1f2328;
+        margin: 2cm;
+      }
+      h1 {
+        font-size: 20pt;
+        color: #0969da;
+        margin-bottom: 4pt;
+      }
+      h2 {
+        font-size: 14pt;
+        color: #1f2328;
+        border-bottom: 1px solid #d0d7de;
+        padding-bottom: 3pt;
+        margin-top: 18pt;
+      }
+      h3 {
+        font-size: 12pt;
+        color: #333;
+        margin-top: 12pt;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin: 10pt 0;
+        font-size: 10pt;
+      }
+      th, td {
+        border: 1px solid #d0d7de;
+        padding: 6pt;
+        vertical-align: top;
+        text-align: left;
+      }
+      th {
+        background-color: #f0f4f8;
+        font-weight: bold;
+      }
+      .placeholder {
+        color: #57606a;
+        font-style: italic;
+      }
+      .meta {
+        color: #57606a;
+        font-size: 10pt;
+        margin-bottom: 16pt;
+      }
+      code {
+        font-family: Consolas, Menlo, monospace;
+        font-size: 9.5pt;
+        background-color: #f6f8fa;
+        padding: 1pt 3pt;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Autenticazione Passwordless tramite Passkey (FIDO2/WebAuthn)</h1>
+    <p class="meta">
+      Corso di Cybersecurity — Università di Verona<br />
+      Autori: <span class="placeholder">[DA COMPLETARE: Nome Cognome 1, Nome Cognome 2]</span><br />
+      Data: <span class="placeholder">[DA COMPLETARE: mese/anno]</span><br />
+      Repository: <span class="placeholder">[DA COMPLETARE: URL repository Git]</span>
+    </p>
+
+    <h2>1. Introduzione e obiettivi del progetto</h2>
+    <p class="placeholder">
+      [DA COMPLETARE: breve paragrafo che spiega il problema delle password tradizionali
+      (riuso, phishing, database leak) e perché FIDO2/WebAuthn rappresenta un'alternativa
+      passwordless resistente al phishing.]
+    </p>
+    <p>L'applicazione web sviluppata consente di:</p>
+    <ul>
+      <li>registrare un account tramite <code>username</code> e <code>user_handle</code> casuale opaco (32 byte);</li>
+      <li>registrare una o più passkey per lo stesso account (<em>discoverable credentials</em>);</li>
+      <li>autenticarsi in modalità passwordless pura (senza campo username);</li>
+      <li>visualizzare e revocare le passkey associate all'account, bloccando la revoca dell'ultima passkey rimasta.</li>
+    </ul>
+
+    <h2>2. Architettura e scelte progettuali</h2>
+    <h3>2.1 Stack tecnologico</h3>
+    <ul>
+      <li><strong>Backend:</strong> Python 3.12 + Flask</li>
+      <li><strong>Libreria WebAuthn:</strong> <code>webauthn</code> (<code>py_webauthn</code>) per evitare implementazioni crittografiche custom</li>
+      <li><strong>Persistenza:</strong> SQLite (<code>users</code>, <code>credentials</code>, <code>challenges</code>) su volume Docker persistente</li>
+      <li><strong>Frontend:</strong> Jinja2 + JavaScript vanilla (<code>navigator.credentials.create()</code> e <code>.get()</code>)</li>
+      <li><strong>Deploy locale:</strong> Docker Compose (<code>docker compose up --build -d</code>)</li>
+    </ul>
+    <p class="placeholder">
+      [DA COMPLETARE: eventuale diagramma architetturale Browser ↔ Flask RP ↔ SQLite ↔ Virtual Authenticator.]
+    </p>
+
+    <h3>2.2 Principali decisioni e compromessi didattici</h3>
+    <ul>
+      <li><strong>HTTP su <code>localhost</code>:</strong> ammesso dai browser come <em>secure context</em> in sviluppo; in produzione HTTPS è obbligatorio.</li>
+      <li><strong><code>attestation=none</code>:</strong> tutela la privacy e funziona con il Virtual Authenticator; non verifica la marca/certificazione dell'autenticatore.</li>
+      <li><strong><code>resident_key=required</code> e <code>user_verification=required</code>:</strong> abilitano il login passwordless puro senza inserire lo username.</li>
+      <li><strong>Protezione ultima passkey:</strong> impedisce la revoca dell'ultima credenziale per evitare il blocco volontario dell'account.</li>
+    </ul>
+
+    <h2>3. Le cerimonie WebAuthn</h2>
+    <h3>3.1 Registrazione (Attestation)</h3>
+    <ol>
+      <li>Il browser richiede <code>POST /api/webauthn/register/options</code> (protetto da CSRF).</li>
+      <li>Il server (RP) genera una <code>challenge</code> casuale, la salva in SQLite con scadenza (5 minuti), <code>purpose='registration'</code> e <code>session_nonce</code>, e restituisce <code>PublicKeyCredentialCreationOptions</code> con <code>exclude_credentials</code>.</li>
+      <li>Il browser invoca <code>navigator.credentials.create()</code>. L'autenticatore genera una coppia di chiavi asimmetriche specifica per <code>rp_id</code>, salva la chiave privata (resident key) e firma i dati.</li>
+      <li>Il browser invia l'<code>attestationObject</code> e <code>clientDataJSON</code> a <code>POST /api/webauthn/register/verify</code>.</li>
+      <li>Il server consuma atomicamente la challenge (monouso) e verifica tramite <code>py_webauthn</code>: <code>challenge</code>, <code>origin</code>, <code>rp_id</code>, tipo cerimonia (<code>webauthn.create</code>), flag <code>UP</code> e <code>UV</code>.</li>
+      <li>Se la verifica riesce, il server salva <code>credential_id</code>, chiave pubblica COSE, <code>sign_count</code>, <code>aaguid</code> e flag di backup (<code>BE</code>/<code>BS</code>).</li>
+    </ol>
+    <p class="placeholder">
+      [DA COMPLETARE: inserire screenshot o sequence diagram della registrazione da Chrome DevTools.]
+    </p>
+
+    <h3>3.2 Autenticazione (Assertion — passwordless puro)</h3>
+    <ol>
+      <li>Il browser richiede <code>POST /api/webauthn/login/options</code> senza inviare lo username.</li>
+      <li>Il server genera una <code>challenge</code> monouso con <code>purpose='authentication'</code> e omette <code>allow_credentials</code>.</li>
+      <li>Il browser invoca <code>navigator.credentials.get()</code> e propone le passkey salvate per il <code>rp_id</code> corrente.</li>
+      <li>L'autenticatore verifica l'utente (UV) e firma <code>authenticatorData || SHA-256(clientDataJSON)</code> con la chiave privata.</li>
+      <li>Il browser invia l'asserzione a <code>POST /api/webauthn/login/verify</code>.</li>
+      <li>Il server consuma la challenge, recupera la chiave pubblica tramite <code>credential_id</code>, controlla <code>userHandle</code> in tempo costante (se presente), e verifica la firma e i flag con <code>py_webauthn</code>.</li>
+      <li>Il server controlla che il flag <code>BE</code> (<em>backup eligible</em>) non sia cambiato rispetto alla registrazione (WebAuthn L3 §7.2), aggiorna <code>sign_count</code>, <code>BS</code> (<em>backup state</em>) e <code>last_used_at</code>, pulisce la sessione precedente, imposta <code>authenticated_user_id</code> e ruota il token CSRF.</li>
+    </ol>
+    <p class="placeholder">
+      [DA COMPLETARE: inserire screenshot della schermata di login o del pannello WebAuthn in DevTools.]
+    </p>
+
+    <h2>4. Differenza tra User Presence (UP) e User Verification (UV)</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Aspetto</th>
+          <th>User Presence (UP)</th>
+          <th>User Verification (UV)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Scopo</strong></td>
+          <td>Dimostrare che un essere umano è fisicamente presente e ha interagito con l'autenticatore.</td>
+          <td>Dimostrare che la persona presente è il legittimo proprietario dell'autenticatore.</td>
+        </tr>
+        <tr>
+          <td><strong>Esempio tipico</strong></td>
+          <td>Tocco del pulsante su una chiave di sicurezza USB o clic di conferma.</td>
+          <td>Biometria (impronta, volto) o PIN locale del dispositivo/autenticatore.</td>
+        </tr>
+        <tr>
+          <td><strong>Uso tipico</strong></td>
+          <td>Secondo fattore (2FA) affiancato da una password.</td>
+          <td>Login passwordless puro (1FA forte / multi-factor integrato nel dispositivo).</td>
+        </tr>
+        <tr>
+          <td><strong>Impostazione nell'app</strong></td>
+          <td><code>require_user_presence=True</code></td>
+          <td><code>user_verification=REQUIRED</code> e <code>require_user_verification=True</code></td>
+        </tr>
+      </tbody>
+    </table>
+    <p class="placeholder">
+      [DA COMPLETARE: commento sui test eseguiti con il Virtual Authenticator (es. rifiuto quando UV=0).]
+    </p>
+
+    <h2>5. Misure di sicurezza implementate</h2>
+    <ul>
+      <li><strong>Challenge monouso con scadenza:</strong> salvate su SQLite, legate a <code>session_nonce</code> e <code>purpose</code>, consumate con <code>UPDATE</code> atomico.</li>
+      <li><strong>Verifica lato server via libreria:</strong> controllo di <code>origin</code>, <code>rp_id</code>, <code>challenge</code>, firma, <code>sign_count</code> (se non nullo deve crescere), <code>UP</code>, <code>UV</code> e invarianza del flag <code>BE</code> (<em>backup eligible</em>) secondo WebAuthn L3 §7.2.</li>
+      <li><strong><em>Verifier-name binding</em> (resistenza al phishing):</strong> in accordo con NIST SP 800-63B-4, l'autenticatore lega crittograficamente la firma a <code>rpIdHash</code> e all'<code>origin</code> scritto dal browser (a differenza del solo <em>channel binding</em> TLS).</li>
+      <li><strong>Protezione CSRF e sessione:</strong> token CSRF (<code>hmac.compare_digest</code>) su form e API POST; cookie <code>HttpOnly</code>, <code>SameSite=Lax</code>, <code>Secure</code> automatico su HTTPS; pulizia sessione e rotazione CSRF dopo il login.</li>
+      <li><strong>Autorizzazione e no IDOR:</strong> la revoca verifica sempre sia <code>id</code> che <code>user_id</code> della sessione corrente; l'aggiunta di passkey successive alla prima richiede una sessione autenticata.</li>
+      <li><strong>Hardening base:</strong> query SQL parametriche, <code>X-Content-Type-Options: nosniff</code>, <code>X-Frame-Options: DENY</code>, <code>Referrer-Policy</code> e CSP stretta (<code>default-src 'self'</code>), nessun dato sensibile nei log.</li>
+    </ul>
+
+    <h2>6. Vulnerabilità, limiti e considerazioni reali</h2>
+    <ul>
+      <li><strong>Ambiente locale non di produzione:</strong> uso di <code>flask run</code> invece di un server WSGI (es. Gunicorn) e HTTP su <code>localhost</code> invece di HTTPS con certificati reali.</li>
+      <li><strong>Mancanza di account recovery e notifica:</strong> impedire la revoca dell'ultima passkey evita il lockout volontario, ma in produzione servirebbero codici di recupero, un login recente (step-up) e notifiche email quando si aggiunge o rimuove una passkey.</li>
+      <li><strong>Session hijacking post-login:</strong> WebAuthn protegge l'autenticazione, non il cookie di sessione HTTP successivo (es. furto tramite infostealer o proxy).</li>
+      <li><strong>Downgrade verso metodi più deboli:</strong> come mostrato dal PoC Proofpoint (2025), un account resta sicuro quanto il metodo più debole che accetta come fallback (es. SMS o push). La nostra demo evita fallback deboli perché è solo passwordless.</li>
+      <li><strong>Bug di implementazione lato RP:</strong> lo studio <em>The State of Passkeys</em> (Jannett et al., USENIX Security 2026) evidenzia che anche un protocollo formalmente sicuro fallisce se il server omette controlli su <code>challenge</code>, <code>origin</code>, flag o binding credenziale-utente.</li>
+      <li><strong>Fattori umani e dispositivi condivisi:</strong> studi come Daffalla et al. (USENIX Security 2025/2026) mostrano che passkey sincronizzate o condivise su dispositivi non esclusivi richiedono UI chiare per individuare accessi e revocare chiavi malevole.</li>
+      <li><strong>Passkey sincronizzate vs device-bound (BE/BS):</strong> secondo NIST SP 800-63B-4, le passkey sincronizzate arrivano fino ad <strong>AAL2</strong> (usabilità elevata, rischio concentrato sull'account del provider), mentre le chiavi non esportabili (<em>device-bound</em>) abilitano <strong>AAL3</strong>.</li>
+      <li><strong>Assenza di rate limiting e attestazione forte:</strong> non è implementato un rate limiter applicativo e <code>attestation=none</code> non limita il modello di autenticatore (anche se in WebAuthn L3 l'<code>AAGUID</code> resta comunque disponibile per mostrare il provider).</li>
+    </ul>
+    <p class="placeholder">
+      [DA COMPLETARE: eventuali ulteriori osservazioni o possibili evoluzioni future (es. HTTPS con Caddy/Nginx, Conditional UI, gestione anomalie sign_count).]
+    </p>
+
+    <h2>7. Mappatura su MITRE ATT&amp;CK</h2>
+    <p>
+      La tabella seguente distingue le tecniche realmente mitigate da WebAuthn/passkey da quelle che restano possibili o parzialmente esposte.
+    </p>
+    <table>
+      <thead>
+        <tr>
+          <th>ID ATT&amp;CK</th>
+          <th>Tecnica</th>
+          <th>Stato</th>
+          <th>Motivazione</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>T1110</code> / <code>T1110.003</code> / <code>T1110.004</code></td>
+          <td>Brute Force (Password Spraying, Credential Stuffing)</td>
+          <td><strong>Mitigata</strong></td>
+          <td>Non esistono password da indovinare o riutilizzare; ogni login richiede una firma asimmetrica su challenge casuale monouso.</td>
+        </tr>
+        <tr>
+          <td><code>T1566</code> / <code>T1566.002</code></td>
+          <td>Phishing (Spearphishing Link)</td>
+          <td><strong>Mitigata (per furto credenziali)</strong></td>
+          <td>Il binding su <code>origin</code> e <code>rp_id</code> impedisce l'uso della passkey su domini contraffatti. Resta possibile il phishing finalizzato a malware o social engineering post-login.</td>
+        </tr>
+        <tr>
+          <td><code>T1557</code></td>
+          <td>Adversary-in-the-Middle (AiTM)</td>
+          <td><strong>Mitigata (sul login)</strong></td>
+          <td>Un proxy AiTM su dominio falso fallisce la verifica crittografica dell'origin. Il traffico post-login resta però esposto se non si usa HTTPS.</td>
+        </tr>
+        <tr>
+          <td><code>T1552</code></td>
+          <td>Unsecured Credentials</td>
+          <td><strong>Parzialmente mitigata</strong></td>
+          <td>Sul server non esistono password o segreti riutilizzabili, solo chiavi pubbliche. Resta il rischio di compromissione dell'autenticatore o del gestore passkey cloud.</td>
+        </tr>
+        <tr>
+          <td><code>T1539</code></td>
+          <td>Steal Web Session Cookie</td>
+          <td><strong>Non mitigata</strong></td>
+          <td>WebAuthn protegge l'autenticazione iniziale, non il furto del cookie di sessione successivo (mitigato solo parzialmente da <code>HttpOnly</code>, <code>SameSite</code>, <code>Secure</code> e CSP).</td>
+        </tr>
+        <tr>
+          <td><code>T1185</code></td>
+          <td>Browser Session Hijacking</td>
+          <td><strong>Non mitigata</strong></td>
+          <td>Un attaccante con controllo del browser o dell'endpoint può agire nella sessione già autenticata.</td>
+        </tr>
+        <tr>
+          <td><code>T1556</code></td>
+          <td>Modify Authentication Process</td>
+          <td><strong>Non mitigata</strong></td>
+          <td>Se un attaccante compromette il server/RP o il database, può alterare la logica di verifica o inserire chiavi arbitrarie.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>8. Conclusioni e lavoro di gruppo</h2>
+    <p class="placeholder">
+      [DA COMPLETARE: sintesi finale di 4–6 righe su cosa avete imparato e sul bilancio sicurezza/usabilità delle passkey.]
+    </p>
+    <p class="placeholder">
+      [DA COMPLETARE: breve suddivisione dei contributi tra i due componenti del gruppo.]
+    </p>
+
+    <h2>9. Riferimenti</h2>
+    <ul>
+      <li>W3C Web Authentication (WebAuthn) Level 3 Recommendation (25 Aug 2026)</li>
+      <li>FIDO Alliance — CTAP 2.2 / 2.3 Specifications</li>
+      <li>NIST SP 800-63B-4 — Authentication and Authenticator Management (July 2025)</li>
+      <li>Duo Labs — <code>py_webauthn</code> documentation</li>
+      <li>Jannett et al. — <em>The State of Passkeys</em>, USENIX Security 2026</li>
+      <li>Daffalla et al. — Passkey abusability &amp; adversarial passkeys, USENIX Security 2025 / 2026</li>
+      <li>Proofpoint Threat Research — <em>Don't Phish-let Me Down: FIDO Authentication Downgrade</em> (2025)</li>
+      <li>MITRE ATT&amp;CK Enterprise Matrix</li>
+      <li>Chrome DevTools — WebAuthn Virtual Authenticator documentation</li>
+    </ul>
+  </body>
+</html>
